@@ -1,0 +1,12 @@
+{
+  "name": "lark-channel-local",
+  "description": "Local marketplace for the lark-channel plugin",
+  "owner": { "name": "lark-channel" },
+  "plugins": [
+    {
+      "name": "lark-channel",
+      "source": "./",
+      "description": "Two-way Lark chat for a Claude Code session, opt-in per session"
+    }
+  ]
+}

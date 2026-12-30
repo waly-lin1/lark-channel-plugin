@@ -1,0 +1,25 @@
+{
+  "hooks": {
+    "UserPromptExpansion": [
+      {
+        "matcher": "lark-channel:(setup|listen|stop)",
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/session-hook.js"], "timeout": 10 }]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/session-hook.js"], "timeout": 5 }]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/permission-hook.js"], "timeout": 600 }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/stop-hook.js"], "timeout": 60 }]
+      }
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "lark-channel",
+  "version": "0.1.0",
+  "description": "Two-way Lark chat for a Claude Code session, opt-in per session",
+  "author": { "name": "lark-channel" },
+  "mcpServers": {
+    "lark": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/plugin-server.js"],
+      "env": {
+        "CLAUDE_PLUGIN_OPTION_OWNER_OPEN_ID": "${user_config.owner_open_id}",
+        "CLAUDE_PLUGIN_OPTION_LARK_CLI_PATH": "${user_config.lark_cli_path}",
+        "CLAUDE_PLUGIN_OPTION_RETURN_CONTENT": "${user_config.return_content}"
+      }
+    }
+  },
+  "userConfig": {
+    "return_content": {
+      "type": "string",
+      "title": "Return content",
+      "description": "notice: send only a fixed completion notice to Lark. full: send the whole answer to Lark.",
+      "options": ["notice", "full"],
+      "default": "notice"
+    },
+    "phone_approval": {
+      "type": "boolean",
+      "title": "Phone approval",
+      "description": "While a session is listening, send its permission requests, with full command and arguments, to your Lark and accept your reply.",
+      "default": false
+    },
+    "phone_approval_seconds": {
+      "type": "number",
+      "title": "Phone approval wait (seconds)",
+      "description": "After this long without a reply, the request is left to the terminal.",
+      "default": 120,
+      "min": 15,
+      "max": 540
+    },
+    "owner_open_id": {
+      "type": "string",
+      "title": "Owner open_id (optional)",
+      "description": "Default bot only. Leave empty to use the value saved by /lark-channel:setup",
+      "default": ""
+    },
+    "lark_cli_path": {
+      "type": "string",
+      "title": "lark-cli path (optional)",
+      "description": "Leave empty to use lark-cli from PATH",
+      "default": ""
+    }
+  }
+}
