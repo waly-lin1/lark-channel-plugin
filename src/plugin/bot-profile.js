@@ -1,12 +1,10 @@
 import { runLarkCli } from '../lark-cli-runner.js';
-import { commandSuffix } from './bot.js';
 
 const PROFILE_LIST_TIMEOUT_MS = 30000;
 
 const addProfileHint = (bot) =>
-  `lark-cli 里没有名为 ${bot} 的 profile。请在自己的终端运行 ` +
-  `lark-cli profile add --name ${bot} --app-id <App ID> --brand <lark 或 feishu> --app-secret-stdin ` +
-  `（App Secret 从标准输入读入，不要发到聊天里），然后运行 /lark-channel:setup${commandSuffix(bot)}`;
+  `lark-cli 里没有名为 ${bot} 的 profile。运行 /lark-channel:setup 选“添加机器人”，`
+  + '或在自己的终端运行插件目录下的 scripts/add-bot.js（App Secret 不要发到聊天里）';
 
 export async function readProfiles(bin, run) {
   try {

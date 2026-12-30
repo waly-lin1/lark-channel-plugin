@@ -17657,7 +17657,7 @@ function closeRequest(dataDir2, code) {
 
 // src/plugin/bot-profile.js
 var PROFILE_LIST_TIMEOUT_MS = 3e4;
-var addProfileHint = (bot) => `lark-cli \u91CC\u6CA1\u6709\u540D\u4E3A ${bot} \u7684 profile\u3002\u8BF7\u5728\u81EA\u5DF1\u7684\u7EC8\u7AEF\u8FD0\u884C lark-cli profile add --name ${bot} --app-id <App ID> --brand <lark \u6216 feishu> --app-secret-stdin \uFF08App Secret \u4ECE\u6807\u51C6\u8F93\u5165\u8BFB\u5165\uFF0C\u4E0D\u8981\u53D1\u5230\u804A\u5929\u91CC\uFF09\uFF0C\u7136\u540E\u8FD0\u884C /lark-channel:setup${commandSuffix(bot)}`;
+var addProfileHint = (bot) => `lark-cli \u91CC\u6CA1\u6709\u540D\u4E3A ${bot} \u7684 profile\u3002\u8FD0\u884C /lark-channel:setup \u9009\u201C\u6DFB\u52A0\u673A\u5668\u4EBA\u201D\uFF0C\u6216\u5728\u81EA\u5DF1\u7684\u7EC8\u7AEF\u8FD0\u884C\u63D2\u4EF6\u76EE\u5F55\u4E0B\u7684 scripts/add-bot.js\uFF08App Secret \u4E0D\u8981\u53D1\u5230\u804A\u5929\u91CC\uFF09`;
 async function readProfiles(bin, run) {
   try {
     const profiles = JSON.parse(await run({ bin, args: ["profile", "list"], timeoutMs: PROFILE_LIST_TIMEOUT_MS }));

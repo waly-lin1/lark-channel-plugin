@@ -84,7 +84,7 @@ describe('bot names', () => {
   it('should_explain_how_to_add_a_missing_profile', async () => {
     const { run } = fakeCli();
 
-    await assert.rejects(() => assertBotProfile({ bin: 'x', bot: 'absent', run }), /lark-cli profile add --name absent/);
+    await assert.rejects(() => assertBotProfile({ bin: 'x', bot: 'absent', run }), /没有名为 absent 的 profile.*add-bot/);
     await assert.rejects(() => assertBotProfile({ bin: 'x', bot: 'twin', run }), /同一个飞书应用/);
     await assertBotProfile({ bin: 'x', bot: 'work', run });
   });
