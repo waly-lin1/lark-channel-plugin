@@ -2,6 +2,8 @@ import { botDir, DEFAULT_BOT, listBots } from './bot.js';
 import { dataFiles, readJson, removeFile, writeJson } from './data-files.js';
 
 export const TICKET_LIFETIME_MS = 120000;
+export const CHOICE_TICKET_LIFETIME_MS = 600000;
+export const UNCHOSEN_BOT = null;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 export function isValidSessionId(sessionId) {
@@ -23,12 +25,24 @@ export function issueTicket(dataDir, sessionId, now = Date.now(), bot = DEFAULT_
   return true;
 }
 
+const ticketLifetime = ({ bot }) => (bot === UNCHOSEN_BOT ? CHOICE_TICKET_LIFETIME_MS : TICKET_LIFETIME_MS);
+
+export function readTicket(dataDir, sessionId, now = Date.now()) {
+  if (!isValidSessionId(sessionId)) return undefined;
+  const ticket = readJson(dataFiles(dataDir).ticket(sessionId));
+  return ticket && now - ticket.issuedAt <= ticketLifetime(ticket) ? ticket : undefined;
+}
+
+export function markChoicesOffered(dataDir, sessionId) {
+  const file = dataFiles(dataDir).ticket(sessionId);
+  writeJson(file, { ...readJson(file), offered: true });
+}
+
 export function redeemTicket(dataDir, sessionId, now = Date.now(), bot = DEFAULT_BOT) {
   if (!isValidSessionId(sessionId)) return false;
-  const file = dataFiles(dataDir).ticket(sessionId);
-  const ticket = readJson(file);
-  removeFile(file);
-  return Boolean(ticket) && ticket.bot === bot && now - ticket.issuedAt <= TICKET_LIFETIME_MS;
+  const ticket = readTicket(dataDir, sessionId, now);
+  removeFile(dataFiles(dataDir).ticket(sessionId));
+  return Boolean(ticket) && (ticket.bot === UNCHOSEN_BOT || ticket.bot === bot);
 }
 
 export function readBinding(dataDir) {

@@ -17155,6 +17155,16 @@ function waitCommand({ pluginRoot: pluginRoot2, dataDir: dataDir2, sessionId, re
   const command = `node "${forward(pluginRoot2)}/scripts/lark-wait.js" --data "${forward(dataDir2)}" --session ${sessionId}`;
   return reset ? `${command} --reset` : command;
 }
+var LISTENER_LABELS = { this: "\u672C\u4F1A\u8BDD\u76D1\u542C\u4E2D", other: "\u5176\u4ED6\u4F1A\u8BDD\u5360\u7528", none: "\u7A7A\u95F2" };
+function choiceInstructions(choices) {
+  return [
+    "Nothing is being listened to yet: the user has to choose a bot. Ask in Chinese and never choose for them.",
+    'With at most 4 bots use AskUserQuestion (with a single bot, add a second option "\u4E0D\u76D1\u542C"). With more, show the numbered list, ask for a number and start that answer with [rearm].',
+    ...choices.map(({ bot, listener }, index) => `${index + 1}. ${bot || "\u9ED8\u8BA4\u673A\u5668\u4EBA"} \xB7 ${LISTENER_LABELS[listener]} (bot: "${bot}")`),
+    "Choosing a bot held by another session takes it over; say so in that option.",
+    'Then call start_listening again with the same session_id and bot set to the quoted value of the chosen line, including "" for the default bot.'
+  ].join("\n");
+}
 function listenInstructions({ pluginRoot: pluginRoot2, dataDir: dataDir2, bot, sessionId, returnContent }) {
   const answering = returnContent === RETURN_FULL ? "Do not call reply: a Stop hook sends your final answer to Lark automatically." : "Lark only receives a fixed completion notice from the Stop hook, so send your answer to each inbound message with the reply tool, then start your final answer with [rearm] to avoid a second notice.";
   return [
@@ -17736,16 +17746,35 @@ function createSender({ larkCliBin, profile, run = runLarkCli, sleep, remainingM
 
 // src/plugin/session-binding.js
 var TICKET_LIFETIME_MS = 12e4;
+var CHOICE_TICKET_LIFETIME_MS = 6e5;
+var UNCHOSEN_BOT = null;
 var SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 function isValidSessionId(sessionId) {
   return SESSION_ID_PATTERN.test(String(sessionId ?? ""));
 }
+function processIsAlive(pid, kill = process.kill) {
+  try {
+    kill(pid, 0);
+    return true;
+  } catch (error2) {
+    return error2.code === "EPERM";
+  }
+}
+var ticketLifetime = ({ bot }) => bot === UNCHOSEN_BOT ? CHOICE_TICKET_LIFETIME_MS : TICKET_LIFETIME_MS;
+function readTicket(dataDir2, sessionId, now = Date.now()) {
+  if (!isValidSessionId(sessionId)) return void 0;
+  const ticket = readJson(dataFiles(dataDir2).ticket(sessionId));
+  return ticket && now - ticket.issuedAt <= ticketLifetime(ticket) ? ticket : void 0;
+}
+function markChoicesOffered(dataDir2, sessionId) {
+  const file = dataFiles(dataDir2).ticket(sessionId);
+  writeJson(file, { ...readJson(file), offered: true });
+}
 function redeemTicket(dataDir2, sessionId, now = Date.now(), bot = DEFAULT_BOT) {
   if (!isValidSessionId(sessionId)) return false;
-  const file = dataFiles(dataDir2).ticket(sessionId);
-  const ticket = readJson(file);
-  removeFile(file);
-  return Boolean(ticket) && ticket.bot === bot && now - ticket.issuedAt <= TICKET_LIFETIME_MS;
+  const ticket = readTicket(dataDir2, sessionId, now);
+  removeFile(dataFiles(dataDir2).ticket(sessionId));
+  return Boolean(ticket) && (ticket.bot === UNCHOSEN_BOT || ticket.bot === bot);
 }
 function readBinding(dataDir2) {
   return readJson(dataFiles(dataDir2).binding);
@@ -17756,17 +17785,43 @@ function claimBinding(dataDir2, sessionId, serverPid = process.pid) {
 function releaseBinding(dataDir2) {
   removeFile(dataFiles(dataDir2).binding);
 }
+function isSessionListening(dataDir2, sessionId, kill) {
+  const binding = readBinding(dataDir2);
+  return Boolean(binding) && binding.sessionId === sessionId && processIsAlive(binding.serverPid, kill);
+}
 function releaseBindingOfSession(dataDir2, sessionId) {
   if (readBinding(dataDir2)?.sessionId === sessionId) releaseBinding(dataDir2);
 }
 function releaseBindingOfServer(dataDir2, serverPid = process.pid) {
   if (readBinding(dataDir2)?.serverPid === serverPid) releaseBinding(dataDir2);
 }
+function findSessionBot(dataDir2, sessionId, isListening = isSessionListening) {
+  return listBots(dataDir2).find((bot) => isListening(botDir(dataDir2, bot), sessionId));
+}
 function releaseSessionBindings(dataDir2, sessionId) {
   listBots(dataDir2).forEach((bot) => releaseBindingOfSession(botDir(dataDir2, bot), sessionId));
 }
 function releaseServerBindings(dataDir2, serverPid = process.pid) {
   listBots(dataDir2).forEach((bot) => releaseBindingOfServer(botDir(dataDir2, bot), serverPid));
+}
+
+// src/plugin/setup.js
+function readStatus({ dataDir: dataDir2, bot = DEFAULT_BOT, sessionId }) {
+  const directory = botDir(dataDir2, bot);
+  const binding = readBinding(directory);
+  const sessionBot = findSessionBot(dataDir2, sessionId);
+  let listener = "none";
+  if (binding && processIsAlive(binding.serverPid)) listener = binding.sessionId === sessionId ? "this" : "other";
+  return {
+    paired: Boolean(readJson(dataFiles(directory).config)?.ownerOpenId),
+    listener,
+    otherBot: sessionBot === bot ? void 0 : sessionBot
+  };
+}
+
+// src/plugin/paired-bots.js
+function listPairedBots({ env, dataDir: dataDir2, sessionId }) {
+  return listBots(dataDir2).filter((bot) => resolveSettings(env, dataDir2, bot).ownerOpenId).map((bot) => ({ bot, listener: readStatus({ dataDir: dataDir2, bot, sessionId }).listener }));
 }
 
 // src/plugin/listener.js
@@ -17793,6 +17848,21 @@ var Listener = class {
     this.watcher = void 0;
     this.bot = DEFAULT_BOT;
     this.botDir = dataDir2;
+  }
+  async listen(sessionId, requestedBot) {
+    const ticket = readTicket(this.dataDir, sessionId);
+    const userMustChoose = ticket?.bot === UNCHOSEN_BOT;
+    const userHasChosen = ticket?.offered && typeof requestedBot === "string";
+    if (!userMustChoose || userHasChosen) return this.startChosen(sessionId, parseBotName(requestedBot));
+    const choices = listPairedBots({ env: this.env, dataDir: this.dataDir, sessionId });
+    if (!choices.length) throw new Error("\u8FD8\u6CA1\u6709\u914D\u5BF9\u4EFB\u4F55\u673A\u5668\u4EBA\uFF0C\u5148\u8FD0\u884C /lark-channel:setup");
+    const [only] = choices;
+    if (choices.length === 1 && only.listener !== "other") return this.startChosen(sessionId, only.bot);
+    markChoicesOffered(this.dataDir, sessionId);
+    return { choices };
+  }
+  async startChosen(sessionId, bot) {
+    return { bot, settings: await this.start(sessionId, bot) };
   }
   async start(sessionId, requestedBot = DEFAULT_BOT) {
     const bot = parseBotName(requestedBot);
@@ -17970,7 +18040,10 @@ var START_TOOL = {
     type: "object",
     properties: {
       session_id: { type: "string", description: "Current Claude Code session id" },
-      bot: { type: "string", description: "Bot name given to /lark-channel:listen; empty for the default bot" }
+      bot: {
+        type: "string",
+        description: 'Bot name typed after /lark-channel:listen. Omit when the user typed none; after the user chose from the returned list, the chosen value ("" is the default bot).'
+      }
     },
     required: ["session_id"]
   }
@@ -17992,12 +18065,13 @@ async function main() {
       return "sent";
     },
     start_listening: async ({ session_id: sessionId, bot: requestedBot }) => {
-      const bot = parseBotName(requestedBot);
-      const { returnContent } = await listener.start(sessionId, bot);
+      const { choices, bot, settings } = await listener.listen(sessionId, requestedBot);
+      if (choices) return choiceInstructions(choices);
+      const { returnContent } = settings;
       return listenInstructions({ pluginRoot, dataDir: botDir(dataDir, bot), bot, sessionId, returnContent });
     }
   };
-  const mcp = new Server({ name: "lark", version: "0.1.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const mcp = new Server({ name: "lark", version: "0.2.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...MESSAGE_TOOLS, START_TOOL] }));
   mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const handler = Object.hasOwn(handlers, params.name) ? handlers[params.name] : void 0;

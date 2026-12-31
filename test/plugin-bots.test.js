@@ -9,7 +9,10 @@ import { handleHookEvent } from '../src/plugin/command-events.js';
 import { dataFiles, readJson, writeJson } from '../src/plugin/data-files.js';
 import { Listener } from '../src/plugin/listener.js';
 import { decidePermission } from '../src/plugin/permission-request.js';
-import { claimBinding, issueTicket, readBinding } from '../src/plugin/session-binding.js';
+import {
+  CHOICE_TICKET_LIFETIME_MS, claimBinding, issueTicket, readBinding, readTicket, TICKET_LIFETIME_MS, UNCHOSEN_BOT,
+} from '../src/plugin/session-binding.js';
+import { choiceInstructions } from '../src/plugin/listen-instructions.js';
 import { resolveSettings } from '../src/plugin/settings.js';
 import { pair } from '../src/plugin/setup.js';
 import { reportStop } from '../src/plugin/stop-report.js';
@@ -219,5 +222,107 @@ describe('named bots', () => {
     assert.match(sent[0].stdinText, /listen work/);
     assert.equal(readJson(dataFiles(botDir(temp.dir, 'work')).config).ownerOpenId, 'ou_new');
     assert.equal(existsSync(dataFiles(temp.dir).config), false);
+  });
+});
+
+describe('listen without a bot name', () => {
+  const temp = useTempDir();
+  const unpairedEnv = {};
+
+  function bareListen(sessionId = 's1', serverEnv = env) {
+    const { listener, gateways } = setUpListener(temp.dir, fakeCli());
+    listener.env = serverEnv;
+    handleHookEvent(listenEvent(sessionId, ''), temp.dir);
+    return { listener, gateways };
+  }
+
+  it('should_start_the_only_paired_bot_without_asking', async () => {
+    pairBot(temp.dir, 'work');
+    const { listener, gateways } = bareListen('s1', unpairedEnv);
+
+    const result = await listener.listen('s1');
+
+    assert.equal(result.bot, 'work');
+    assert.equal(gateways[0].options.profile, 'work');
+    listener.stop();
+  });
+
+  it('should_offer_paired_bots_with_their_state_before_listening', async () => {
+    pairBot(temp.dir, 'work');
+    pairBot(temp.dir, 'play');
+    mkdirSync(botDir(temp.dir, 'unpaired'), { recursive: true });
+    claimBinding(botDir(temp.dir, 'work'), 'other', process.ppid);
+    const { listener, gateways } = bareListen();
+
+    const { choices } = await listener.listen('s1');
+
+    assert.deepEqual(choices, [
+      { bot: '', listener: 'none' }, { bot: 'play', listener: 'none' }, { bot: 'work', listener: 'other' },
+    ]);
+    assert.match(choiceInstructions(choices), /1\. 默认机器人 · 空闲 \(bot: ""\)[\s\S]*3\. work · 其他会话占用 \(bot: "work"\)/);
+    assert.equal(gateways.length, 0);
+    assert.equal(readBinding(botDir(temp.dir, 'work')).sessionId, 'other');
+  });
+
+  it('should_tell_the_chosen_default_bot_apart_from_no_choice', async () => {
+    pairBot(temp.dir, 'work');
+    const { listener, gateways } = bareListen();
+    await listener.listen('s1');
+
+    assert.ok((await listener.listen('s1')).choices);
+    const chosen = await listener.listen('s1', '');
+
+    assert.equal(chosen.bot, '');
+    assert.equal(gateways[0].options.profile, '');
+    listener.stop();
+  });
+
+  it('should_not_take_over_a_bot_before_the_list_was_offered', async () => {
+    claimBinding(temp.dir, 'other', process.ppid);
+    const { listener, gateways } = bareListen();
+
+    const { choices } = await listener.listen('s1', '');
+
+    assert.deepEqual(choices, [{ bot: '', listener: 'other' }]);
+    assert.equal(gateways.length, 0);
+    assert.equal(readBinding(temp.dir).sessionId, 'other');
+    await listener.listen('s1', '');
+    assert.equal(readBinding(temp.dir).sessionId, 's1');
+    listener.stop();
+  });
+
+  it('should_treat_a_bot_of_this_session_as_available', async () => {
+    claimBinding(temp.dir, 's1');
+    const { listener } = bareListen();
+
+    assert.equal((await listener.listen('s1')).bot, '');
+    listener.stop();
+  });
+
+  it('should_ask_for_setup_when_nothing_is_paired', async () => {
+    const { listener, gateways } = bareListen('s1', unpairedEnv);
+
+    await assert.rejects(() => listener.listen('s1'), /lark-channel:setup/);
+    assert.equal(gateways.length, 0);
+  });
+
+  it('should_skip_the_choice_when_the_user_named_a_bot', async () => {
+    pairBot(temp.dir, 'work');
+    claimBinding(botDir(temp.dir, 'work'), 'other', process.ppid);
+    const { listener } = setUpListener(temp.dir, fakeCli());
+    handleHookEvent(listenEvent('s1', 'work'), temp.dir);
+
+    assert.equal((await listener.listen('s1', 'work')).bot, 'work');
+    assert.equal(readBinding(botDir(temp.dir, 'work')).sessionId, 's1');
+    listener.stop();
+  });
+
+  it('should_give_the_user_longer_to_choose_than_to_start_a_named_bot', () => {
+    issueTicket(temp.dir, 's1', 0, UNCHOSEN_BOT);
+    issueTicket(temp.dir, 's2', 0, 'work');
+
+    assert.ok(readTicket(temp.dir, 's1', TICKET_LIFETIME_MS + 1));
+    assert.equal(readTicket(temp.dir, 's1', CHOICE_TICKET_LIFETIME_MS + 1), undefined);
+    assert.equal(readTicket(temp.dir, 's2', TICKET_LIFETIME_MS + 1), undefined);
   });
 });

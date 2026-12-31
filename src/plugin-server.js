@@ -4,8 +4,8 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { MESSAGE_TOOLS } from './message-tools.js';
-import { botDir, parseBotName } from './plugin/bot.js';
-import { listenInstructions } from './plugin/listen-instructions.js';
+import { botDir } from './plugin/bot.js';
+import { choiceInstructions, listenInstructions } from './plugin/listen-instructions.js';
 import { Listener } from './plugin/listener.js';
 import { installShutdown } from './shutdown.js';
 
@@ -20,7 +20,10 @@ const START_TOOL = {
     type: 'object',
     properties: {
       session_id: { type: 'string', description: 'Current Claude Code session id' },
-      bot: { type: 'string', description: 'Bot name given to /lark-channel:listen; empty for the default bot' },
+      bot: {
+        type: 'string',
+        description: 'Bot name typed after /lark-channel:listen. Omit when the user typed none; after the user chose from the returned list, the chosen value ("" is the default bot).',
+      },
     },
     required: ['session_id'],
   },
@@ -43,13 +46,14 @@ async function main() {
       return 'sent';
     },
     start_listening: async ({ session_id: sessionId, bot: requestedBot }) => {
-      const bot = parseBotName(requestedBot);
-      const { returnContent } = await listener.start(sessionId, bot);
+      const { choices, bot, settings } = await listener.listen(sessionId, requestedBot);
+      if (choices) return choiceInstructions(choices);
+      const { returnContent } = settings;
       return listenInstructions({ pluginRoot, dataDir: botDir(dataDir, bot), bot, sessionId, returnContent });
     },
   };
 
-  const mcp = new Server({ name: 'lark', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const mcp = new Server({ name: 'lark', version: '0.2.0' }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
   mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...MESSAGE_TOOLS, START_TOOL] }));
   mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const handler = Object.hasOwn(handlers, params.name) ? handlers[params.name] : undefined;

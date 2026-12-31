@@ -1,6 +1,6 @@
 {
   "name": "lark-channel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Two-way Lark chat for a Claude Code session, opt-in per session",
   "author": { "name": "lark-channel" },
   "mcpServers": {

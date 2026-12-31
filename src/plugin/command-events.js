@@ -1,5 +1,5 @@
-import { parseBotName } from './bot.js';
-import { issueTicket, releaseSessionBindings } from './session-binding.js';
+import { DEFAULT_BOT, parseBotName } from './bot.js';
+import { issueTicket, releaseSessionBindings, UNCHOSEN_BOT } from './session-binding.js';
 
 export const SETUP_COMMAND = 'lark-channel:setup';
 export const LISTEN_COMMAND = 'lark-channel:listen';
@@ -11,6 +11,7 @@ export function handleHookEvent(event, dataDir) {
   } else if (event.command_name === SETUP_COMMAND) {
     parseBotName(event.command_args);
   } else if (event.command_name === LISTEN_COMMAND) {
-    issueTicket(dataDir, event.session_id, Date.now(), parseBotName(event.command_args));
+    const named = parseBotName(event.command_args);
+    issueTicket(dataDir, event.session_id, Date.now(), named === DEFAULT_BOT ? UNCHOSEN_BOT : named);
   }
 }

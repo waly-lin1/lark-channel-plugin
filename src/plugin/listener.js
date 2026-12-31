@@ -8,13 +8,17 @@ import { assertBotProfile } from './bot-profile.js';
 import { botDir, commandSuffix, DEFAULT_BOT, parseBotName } from './bot.js';
 import { dataFiles } from './data-files.js';
 import { createSender, idempotencyKey } from './lark-sender.js';
+import { listPairedBots } from './paired-bots.js';
 import {
   claimBinding,
+  markChoicesOffered,
   readBinding,
+  readTicket,
   redeemTicket,
   releaseBindingOfServer,
   releaseServerBindings,
   releaseSessionBindings,
+  UNCHOSEN_BOT,
 } from './session-binding.js';
 import { resolveSettings } from './settings.js';
 
@@ -43,6 +47,24 @@ export class Listener {
     this.watcher = undefined;
     this.bot = DEFAULT_BOT;
     this.botDir = dataDir;
+  }
+
+  async listen(sessionId, requestedBot) {
+    const ticket = readTicket(this.dataDir, sessionId);
+    const userMustChoose = ticket?.bot === UNCHOSEN_BOT;
+    const userHasChosen = ticket?.offered && typeof requestedBot === 'string';
+    if (!userMustChoose || userHasChosen) return this.startChosen(sessionId, parseBotName(requestedBot));
+
+    const choices = listPairedBots({ env: this.env, dataDir: this.dataDir, sessionId });
+    if (!choices.length) throw new Error('还没有配对任何机器人，先运行 /lark-channel:setup');
+    const [only] = choices;
+    if (choices.length === 1 && only.listener !== 'other') return this.startChosen(sessionId, only.bot);
+    markChoicesOffered(this.dataDir, sessionId);
+    return { choices };
+  }
+
+  async startChosen(sessionId, bot) {
+    return { bot, settings: await this.start(sessionId, bot) };
   }
 
   async start(sessionId, requestedBot = DEFAULT_BOT) {

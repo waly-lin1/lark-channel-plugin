@@ -7,6 +7,19 @@ export function waitCommand({ pluginRoot, dataDir, sessionId, reset }) {
   return reset ? `${command} --reset` : command;
 }
 
+const LISTENER_LABELS = { this: '本会话监听中', other: '其他会话占用', none: '空闲' };
+
+export function choiceInstructions(choices) {
+  return [
+    'Nothing is being listened to yet: the user has to choose a bot. Ask in Chinese and never choose for them.',
+    'With at most 4 bots use AskUserQuestion (with a single bot, add a second option "不监听"). With more, show the numbered list, ask for a number and start that answer with [rearm].',
+    ...choices.map(({ bot, listener }, index) =>
+      `${index + 1}. ${bot || '默认机器人'} · ${LISTENER_LABELS[listener]} (bot: "${bot}")`),
+    'Choosing a bot held by another session takes it over; say so in that option.',
+    'Then call start_listening again with the same session_id and bot set to the quoted value of the chosen line, including "" for the default bot.',
+  ].join('\n');
+}
+
 export function listenInstructions({ pluginRoot, dataDir, bot, sessionId, returnContent }) {
   const answering = returnContent === RETURN_FULL
     ? 'Do not call reply: a Stop hook sends your final answer to Lark automatically.'
